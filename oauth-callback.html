@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Discord GT — Google Drive OAuth Callback</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #13203d 0%, #090d16 65%);
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 18px;
+    }
+    .card {
+      background: #111827;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 32px 26px;
+      border-radius: 16px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+      max-width: 460px;
+      width: 100%;
+    }
+    .card.success { border-color: #10b981; }
+    .card.error { border-color: #ef4444; }
+    .icon { font-size: 3rem; margin-bottom: 10px; }
+    h2 { margin: 0 0 10px; font-size: 1.35rem; color: #38bdf8; }
+    .card.success h2 { color: #34d399; }
+    .card.error h2 { color: #f87171; }
+    p { color: #94a3b8; font-size: 0.92rem; line-height: 1.5; margin: 8px 0; word-break: break-word; }
+    .pill {
+      display: inline-block;
+      background: rgba(16, 185, 129, 0.14);
+      color: #34d399;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin: 12px 0;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid rgba(56, 189, 248, 0.25);
+      border-top-color: #38bdf8;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 14px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-top: 18px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 18px;
+      border-radius: 9px;
+      border: none;
+      font-weight: 600;
+      font-size: 0.88rem;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn-primary { background: #38bdf8; color: #0b1120; }
+    .btn-emerald { background: #10b981; color: #062119; }
+    .btn-outline { background: transparent; border: 1px solid rgba(148, 163, 184, 0.4); color: #e2e8f0; }
+    .err-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      border-radius: 8px;
+      color: #fca5a5;
+      font-size: 0.82rem;
+      text-align: left;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="spinner" id="spinner"></div>
+    <div class="icon" id="icon" style="display:none;"></div>
+    <h2 id="title">Connecting Google Drive...</h2>
+    <p id="message">Forwarding authorization to your live Discord GT server.</p>
+    <div id="extra"></div>
+    <div class="btn-row" id="actions"></div>
+  </div>
+
+  <script>
+    const PERMANENT_REDIRECT_URI = "https://rionlgrt32.github.io/discord-gt/oauth-callback.html";
+
+    function setCard(kind, iconText, titleText, msgText, extraHtml = "", actionsHtml = "") {
+      const card = document.getElementById("card");
+      const spinner = document.getElementById("spinner");
+      const icon = document.getElementById("icon");
+      card.className = "card" + (kind ? " " + kind : "");
+      spinner.style.display = kind ? "none" : "block";
+      if (iconText) {
+        icon.style.display = "block";
+        icon.textContent = iconText;
+      } else {
+        icon.style.display = "none";
+      }
+      document.getElementById("title").textContent = titleText;
+      document.getElementById("message").textContent = msgText;
+      document.getElementById("extra").innerHTML = extraHtml;
+      document.getElementById("actions").innerHTML = actionsHtml;
+    }
+
+    function copyCurrentUrl() {
+      const url = window.location.href;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(() => {
+          const btn = document.getElementById("copy-url-btn");
+          if (btn) btn.textContent = "Copied!";
+        }).catch(() => prompt("Copy this redirect URL:", url));
+      } else {
+        prompt("Copy this redirect URL:", url);
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    async function completeOAuth() {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get("code");
+      const state = params.get("state") || "";
+      const err = params.get("error");
+      const errDesc = params.get("error_description") || "";
+
+      if (err) {
+        const msg = errDesc ? `${err}: ${errDesc}` : err;
+        setCard(
+          "error",
+          "❌",
+          "Authorization Cancelled",
+          "Google returned an error before completing sign-in.",
+          `<div class="err-box">${escapeHtml(msg)}</div>`,
+          `<button class="btn btn-primary" onclick="window.close()">Close Window</button>`
+        );
+        return;
+      }
+
+      if (!code) {
+        setCard(
+          "error",
+          "⚠️",
+          "Missing Authorization Code",
+          "Open this flow from your Discord GT dashboard to connect a Google Drive account.",
+          "",
+          `<a class="btn btn-primary" href="./">Open Discord GT Portal</a>`
+        );
+        return;
+      }
+
+      let liveBase = "";
+      try {
+        const epRes = await fetch("./endpoint.json?t=" + Date.now(), { cache: "no-store" });
+        if (!epRes.ok) throw new Error("Could not load endpoint.json (HTTP " + epRes.status + ")");
+        const ep = await epRes.json();
+        liveBase = (ep.url || ep.endpoint || "").replace(/\/+$/, "");
+        if (!liveBase) throw new Error("endpoint.json does not contain a live VPS URL.");
+      } catch (e) {
+        setCard(
+          "error",
+          "❌",
+          "Could Not Resolve VPS Server",
+          "Unable to discover your live Discord GT server URL.",
+          `<div class="err-box">${escapeHtml(e.message)}</div>`,
+          `<button id="copy-url-btn" class="btn btn-outline" onclick="copyCurrentUrl()">Copy Redirect URL</button>`
+        );
+        return;
+      }
+
+      const dashboardDriveUrl = liveBase + "/#drive";
+
+      try {
+        const res = await fetch(liveBase + "/api/drive/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: window.location.href,
+            state: state,
+            redirect_uri: PERMANENT_REDIRECT_URI,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || ("HTTP " + res.status));
+        }
+
+        const acc = data.account || {};
+        const email = acc.email || "Linked Account";
+        const quota = acc.limit_str ? `Quota: ${acc.limit_str}` : "Connected";
+
+        try {
+          if (window.opener) {
+            window.opener.postMessage({
+              type: "gdrive_connected",
+              success: true,
+              email: email,
+            }, "*");
+          }
+        } catch (_) {}
+
+        setCard(
+          "success",
+          "🎉",
+          "Google Drive Connected!",
+          window.opener ? "Closing window and updating your dashboard..." : "Your account has been added to your Discord GT storage pool.",
+          `<div class="pill">${escapeHtml(email)}</div><p style="font-size:0.8rem;">${escapeHtml(quota)}</p>`,
+          `<a class="btn btn-emerald" href="${escapeHtml(dashboardDriveUrl)}">Return to Dashboard</a>` +
+          (window.opener ? `<button class="btn btn-outline" onclick="window.close()">Close</button>` : "")
+        );
+
+        if (window.opener) {
+          setTimeout(() => { try { window.close(); } catch (_) {} }, 1500);
+        }
+      } catch (e) {
+        setCard(
+          "error",
+          "❌",
+          "Failed to Link Account",
+          "Your Google sign-in succeeded, but the Discord GT server could not complete the token exchange.",
+          `<div class="err-box">${escapeHtml(e.message)}</div>`,
+          `<button id="copy-url-btn" class="btn btn-outline" onclick="copyCurrentUrl()">Copy Redirect URL</button>` +
+          `<a class="btn btn-primary" href="${escapeHtml(dashboardDriveUrl)}">Return to Dashboard</a>`
+        );
+      }
+    }
+
+    completeOAuth();
+  </script>
+</body>
+</html>
